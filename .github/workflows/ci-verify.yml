@@ -1,0 +1,65 @@
+name: CI Verify (fork)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  swift-tests:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages and build artifacts
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            Foundation/*/.build
+            Packages/*/.build
+          key: ${{ runner.os }}-spm-tests-${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-tests-
+
+      - name: Run Swift package test suites
+        run: |
+          set -euo pipefail
+          for pkg in \
+            Foundation/MachineStatus \
+            Foundation/MachineStatusView \
+            Foundation/TamioModule \
+            Foundation/TamioTerminal \
+            Foundation/TamioAssistant \
+            Packages/AssistantKit; do
+            echo "==> Testing $pkg"
+            swift test --package-path "$pkg"
+          done
+
+  build-simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            DerivedData/iOS/SourcePackages
+          key: ${{ runner.os }}-ios-sim-spm-${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-sim-spm-
+
+      - name: Build TamioMobile for iOS Simulator
+        run: |
+          set -euo pipefail
+          SIM_ID="$(xcrun simctl list devices available | grep -m1 -E 'iPhone [0-9]+' | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')"
+          echo "Using simulator: $SIM_ID"
+          xcodebuild \
+            -workspace TamioMobile.xcworkspace \
+            -scheme TamioMobile \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath DerivedData/iOS \
+            CODE_SIGNING_ALLOWED=NO \
+            build
